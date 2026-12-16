@@ -1,0 +1,29 @@
+:root { --fg: #1f2933; --muted: #5f6c7b; --accent: #2f6fed; --line: #d5dbe3; --bg: #fafbfc; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+button { font: inherit; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.drop { display: block; border: 2px dashed var(--line); border-radius: 12px; padding: 40px 16px; text-align: center; cursor: pointer; }
+.drop input { display: block; margin: 12px auto 0; }
+.notice { color: var(--muted); font-size: 0.9rem; }
+.error { color: #b42318; }
+.spinner { width: 28px; height: 28px; margin: 16px auto; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.board { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; margin-top: 16px; }
+.board-canvas, .compare-stack { position: relative; width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.board-canvas canvas, .compare-stack canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.overlay .construction { fill: none; stroke: var(--accent); stroke-width: 0.006; stroke-dasharray: 0.02 0.015; }
+.overlay .focus { fill: none; stroke: #e5890a; stroke-width: 0.008; }
+.compare input { width: 100%; margin-top: 8px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.guidance h2 { margin: 4px 0 8px; }
+.step-count { color: var(--muted); margin: 0; font-size: 0.9rem; }
+.filmstrip { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin-top: 16px; }
+.filmstrip button { position: relative; padding: 4px; }
+.filmstrip button.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.filmstrip canvas { width: 100%; height: auto; display: block; }
+.filmstrip span { position: absolute; top: 4px; left: 8px; font-size: 0.75rem; background: rgba(255,255,255,0.8); padding: 0 4px; border-radius: 4px; }
+@media (max-width: 700px) { .board { grid-template-columns: 1fr; } }
