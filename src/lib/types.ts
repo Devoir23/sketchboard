@@ -25,3 +25,8 @@ export class BoardError extends Error {
     this.code = code;
   }
 }
+
+export type LayerKind = "shapes" | "outlines" | "detail" | "tone" | "colour" | "remainder";
+
+/** One drawable layer. `pixels` is RGBA with alpha 0 wherever the layer draws nothing. */
+export type Layer = { id: string; kind: LayerKind; pixels: Raster };

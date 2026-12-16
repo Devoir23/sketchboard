@@ -29,3 +29,26 @@ export function drawCircle(r: Raster, cx: number, cy: number, radius: number, c:
       if (ring ? Math.abs(d - radius) <= ring : d <= radius) setPixel(r, i, j, c);
     }
 }
+
+import type { Layer } from "@/lib/types";
+
+export function compositeOverWhite(layers: Layer[], width: number, height: number): Raster {
+  const out = makeRaster(width, height);
+  for (const l of layers)
+    for (let i = 0; i < width * height; i++)
+      if (l.pixels.data[i * 4 + 3] > 0) out.data.set(l.pixels.data.subarray(i * 4, i * 4 + 4), i * 4);
+  return out;
+}
+
+export function maxChannelDiff(a: Raster, b: Raster): number {
+  let m = 0;
+  for (let i = 0; i < a.data.length; i += 4)
+    for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(a.data[i + c] - b.data[i + c]));
+  return m;
+}
+
+export function alphaCount(l: Layer): number {
+  let n = 0;
+  for (let i = 3; i < l.pixels.data.length; i += 4) if (l.pixels.data[i] > 0) n++;
+  return n;
+}
