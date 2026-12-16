@@ -1,0 +1,7 @@
+node_modules
+.next
+.superpowers
+.env.local
+*.tsbuildinfo
+test-results
+playwright-report
