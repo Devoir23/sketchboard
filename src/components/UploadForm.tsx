@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buildBoard } from "@/lib/board/build";
+import { fetchPlan } from "@/lib/plan/client";
 import { saveBoard } from "@/lib/board/store";
 import { loadImageFile } from "@/lib/image/load";
 import { BoardError } from "@/lib/types";
@@ -17,7 +18,7 @@ export function UploadForm() {
     setBusy(true);
     try {
       const raster = await loadImageFile(file);
-      const board = await buildBoard(raster, "upload", async () => { throw new Error("no plan yet"); });
+      const board = await buildBoard(raster, "upload", fetchPlan);
       await saveBoard(board);
       router.push(`/board/${board.id}`);
     } catch (e) {
