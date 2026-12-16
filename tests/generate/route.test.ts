@@ -19,6 +19,12 @@ describe("POST /api/generate", () => {
     expect((await res.json()).image).toMatch(/^data:image\/png;base64,/);
   });
 
+  it("labels JPEG bytes as image/jpeg", async () => {
+    generate.mockResolvedValueOnce(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]));
+    const res = await POST(req({ prompt: "a cat" }));
+    expect((await res.json()).image).toMatch(/^data:image\/jpeg;base64,/);
+  });
+
   it("passes the rewritten prompt to the provider", async () => {
     generate.mockResolvedValueOnce(new Uint8Array([1]));
     await POST(req({ prompt: "a cat" }));

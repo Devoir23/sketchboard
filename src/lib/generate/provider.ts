@@ -1,8 +1,9 @@
 import { createRateLimiter, resetAllLimiters } from "@/lib/rate-limit";
+import { cloudflareProvider } from "./cloudflare";
 import { stubSketch } from "./stub";
 
 export interface ImageProvider {
-  /** Returns PNG bytes for the (already rewritten) prompt. */
+  /** Returns PNG or JPEG bytes for the (already rewritten) prompt. */
   generate(prompt: string): Promise<Uint8Array>;
 }
 
@@ -16,6 +17,7 @@ export function rewritePrompt(userPrompt: string): string {
 
 export function getProvider(name: string = process.env.IMAGE_PROVIDER ?? "stub"): ImageProvider {
   if (name === "stub") return { generate: async () => stubSketch() };
+  if (name === "cloudflare") return cloudflareProvider();
   throw new Error(`Unknown IMAGE_PROVIDER "${name}"`);
 }
 
