@@ -1,9 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { buildBoard } from "@/lib/board/build";
-import { fetchPlan } from "@/lib/plan/client";
-import { saveBoard } from "@/lib/board/store";
+import { createBoard } from "@/lib/board/create";
 import { loadImageFile } from "@/lib/image/load";
 import { BoardError } from "@/lib/types";
 
@@ -17,10 +15,8 @@ export function UploadForm() {
     setError(null);
     setBusy(true);
     try {
-      const raster = await loadImageFile(file);
-      const board = await buildBoard(raster, "upload", fetchPlan);
-      await saveBoard(board);
-      router.push(`/board/${board.id}`);
+      const id = await createBoard(await loadImageFile(file), "upload");
+      router.push(`/board/${id}`);
     } catch (e) {
       setError(e instanceof BoardError ? e.message : "Something went wrong building the board.");
       setBusy(false);

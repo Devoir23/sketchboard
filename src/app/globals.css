@@ -27,3 +27,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .filmstrip canvas { width: 100%; height: auto; display: block; }
 .filmstrip span { position: absolute; top: 4px; left: 8px; font-size: 0.75rem; background: rgba(255,255,255,0.8); padding: 0 4px; border-radius: 4px; }
 @media (max-width: 700px) { .board { grid-template-columns: 1fr; } }
+[role="tab"][aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+.prompt label { display: block; margin-top: 16px; }
+.prompt textarea { display: block; width: 100%; margin-top: 6px; padding: 8px; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+.generated img { display: block; max-width: 100%; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
