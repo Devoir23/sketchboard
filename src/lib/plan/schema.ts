@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layerMass } from "@/lib/layers/progress";
 import type { Layer } from "@/lib/types";
 
 const unit = z.number().min(0).max(1);
@@ -61,18 +62,86 @@ const GROUPS: { title: string; guidance: string; match: (l: Layer) => boolean }[
   { title: "Finishing touches", guidance: "Clean up edges and correct anything that still differs from the final picture.", match: (l) => l.kind === "remainder" },
 ];
 
+const TITLES: Record<string, string> = {
+  shapes: "Block in the big shapes",
+  outlines: "Draw the main outlines",
+  detail: "Add the details",
+  tone: "Build up the shading",
+  colour: "Fill in the colour",
+  remainder: "Finishing touches",
+};
+
+const GUIDANCE: Record<string, string> = {
+  shapes: "Lightly mark the largest masses first. Keep your lines loose; these only place the main areas.",
+  outlines: "Trace the strongest, longest contours. Work slowly and keep proportions in line with the shapes you blocked in.",
+  detail: "Add the smaller lines and features inside the outlines.",
+  tone: "Add shading, working from the lightest areas to the darkest.",
+  colour: "Fill in the colour areas, working from the largest to the smallest.",
+  remainder: "Clean up edges and correct anything that still differs from the final picture.",
+};
+
+/** A stage should add at least this share of the drawing's ink to feel like a step. */
+const MIN_STEP = 0.08;
+
+function groupMass(group: Layer[], mass: Map<string, number>): number {
+  return group.reduce((a, l) => a + (mass.get(l.id) ?? 0), 0);
+}
+
+/** Layers in drawing order, folded into groups that each add a visible amount and number at most MAX_STAGES. */
+function groupLayers(layers: Layer[]): Layer[][] {
+  const mass = new Map(layers.map((l) => [l.id, layerMass(l)]));
+  const total = [...mass.values()].reduce((a, b) => a + b, 0);
+  const target = Math.min(TARGET_MIN_STAGES, layers.length);
+  let groups: Layer[][] = layers.map((l) => [l]);
+
+  if (total > 0) {
+    const greedy: Layer[][] = [];
+    let cur: Layer[] = [];
+    for (const l of layers) {
+      cur.push(l);
+      if (groupMass(cur, mass) / total >= MIN_STEP) { greedy.push(cur); cur = []; }
+    }
+    if (cur.length) {
+      if (greedy.length && groupMass(cur, mass) / total < MIN_STEP) greedy[greedy.length - 1].push(...cur);
+      else greedy.push(cur);
+    }
+    if (greedy.length >= target) groups = greedy;
+  }
+  // Too many stages: repeatedly merge the adjacent pair that adds the least.
+  while (groups.length > MAX_STAGES) {
+    let best = 0, bestMass = Infinity;
+    for (let i = 0; i < groups.length - 1; i++) {
+      const m = groupMass([...groups[i], ...groups[i + 1]], mass);
+      if (m < bestMass) { bestMass = m; best = i; }
+    }
+    groups.splice(best, 2, [...groups[best], ...groups[best + 1]]);
+  }
+  return groups;
+}
+
 /** Generic plan used whenever the AI plan is unavailable or invalid. Always valid for `layers`. */
 export function defaultPlan(layers: Layer[]): Plan {
-  let stages: Stage[] = [];
-  for (const g of GROUPS) {
-    const ids = layers.filter(g.match).map((l) => l.id);
-    if (ids.length) stages.push({ title: g.title, guidance: g.guidance, layerIds: ids });
-  }
-  const target = Math.min(TARGET_MIN_STAGES, layers.length);
-  if (stages.length < target) {
-    stages = stages.flatMap((s) =>
-      s.layerIds.length > 1 ? s.layerIds.map((id, i) => ({ ...s, title: `${s.title} (${i + 1})`, layerIds: [id] })) : [s],
-    );
-  }
-  return { stages: stages.slice(0, MAX_STAGES) };
+  const mass = new Map(layers.map((l) => [l.id, layerMass(l)]));
+  const perKind = new Map<string, number>();
+  const groups = groupLayers(layers);
+  groups.forEach((g) => { const k = heaviest(g, mass).kind; perKind.set(k, (perKind.get(k) ?? 0) + 1); });
+  const seen = new Map<string, number>();
+  return {
+    stages: groups.map((g) => {
+      const lead = heaviest(g, mass);
+      const n = (seen.get(lead.kind) ?? 0) + 1;
+      seen.set(lead.kind, n);
+      const of = perKind.get(lead.kind) ?? 1;
+      const kinds = [lead.kind, ...new Set(g.map((l) => l.kind).filter((k) => k !== lead.kind))];
+      return {
+        title: of > 1 ? `${TITLES[lead.kind]} (${n} of ${of})` : TITLES[lead.kind],
+        guidance: kinds.map((k) => GUIDANCE[k]).join(" "),
+        layerIds: g.map((l) => l.id),
+      };
+    }),
+  };
+}
+
+function heaviest(group: Layer[], mass: Map<string, number>): Layer {
+  return group.reduce((a, b) => ((mass.get(b.id) ?? 0) > (mass.get(a.id) ?? 0) ? b : a));
 }

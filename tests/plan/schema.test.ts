@@ -77,6 +77,55 @@ describe("validatePlan", () => {
   });
 });
 
+describe("defaultPlan stage sizes", () => {
+  it("gives every layer its own stage when there are 8 layers or fewer, so no single step is huge", () => {
+    const plan = defaultPlan(tonal);
+    expect(plan.stages).toHaveLength(tonal.length);
+    expect(plan.stages.every((s) => s.layerIds.length === 1)).toBe(true);
+  });
+
+  it("groups tone/colour layers only when there are more than 8 layers", () => {
+    const many = ids("shapes", "outlines", "detail", "colour-1", "colour-2", "colour-3", "colour-4", "colour-5", "colour-6", "remainder");
+    const plan = defaultPlan(many);
+    expect(plan.stages.length).toBeLessThanOrEqual(8);
+    expect(plan.stages.length).toBeGreaterThan(5);
+  });
+});
+
+describe("defaultPlan merges layers that add too little", () => {
+  // A layer whose `dark` pixels are black, on a 100x100 page.
+  function weighted(id: string, dark: number): Layer {
+    const data = new Uint8ClampedArray(100 * 100 * 4);
+    for (let i = 0; i < dark; i++) data.set([0, 0, 0, 255], i * 4);
+    return { id, kind: id.replace(/-\d+$/, "") as LayerKind, pixels: { width: 100, height: 100, data } };
+  }
+
+  it("folds tiny layers into a neighbour so every stage adds a visible amount", () => {
+    const layers = [weighted("shapes", 2000), weighted("outlines", 2000), weighted("detail", 1500), weighted("tone-1", 1500), weighted("tone-2", 100), weighted("remainder", 60)];
+    const plan = defaultPlan(layers);
+    expect(validatePlan(plan, layers).ok).toBe(true);
+    expect(plan.stages.length).toBeLessThan(layers.length);
+    const mass = (ids: string[]) => ids.reduce((a, id) => a + Number(layers.find((l) => l.id === id)!.pixels.data.filter((_, i) => i % 4 === 3 && _ > 0).length), 0);
+    const total = mass(layers.map((l) => l.id));
+    for (const st of plan.stages) expect(mass(st.layerIds) / total).toBeGreaterThanOrEqual(0.08);
+  });
+
+  it("names a merged stage after its heaviest layer", () => {
+    const layers = [weighted("shapes", 2000), weighted("outlines", 2000), weighted("detail", 1500), weighted("tone-1", 1500), weighted("remainder", 50)];
+    const plan = defaultPlan(layers);
+    const merged = plan.stages.find((s) => s.layerIds.length > 1);
+    expect(merged?.layerIds).toEqual(["tone-1", "remainder"]);
+    expect(merged?.title).toMatch(/shading/i);
+  });
+
+  it("keeps at least 4 stages even when most layers are tiny", () => {
+    const layers = [weighted("shapes", 3000), weighted("outlines", 3000), weighted("detail", 120), weighted("remainder", 60)];
+    const plan = defaultPlan(layers);
+    expect(plan.stages).toHaveLength(4);
+    expect(validatePlan(plan, layers).ok).toBe(true);
+  });
+});
+
 describe("defaultPlan", () => {
   const sets: Record<string, Layer[]> = {
     line: ids("shapes", "outlines", "detail", "remainder"),

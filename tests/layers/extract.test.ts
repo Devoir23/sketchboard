@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { extractLayers } from "@/lib/layers/extract";
 import { BoardError, type Layer, type Raster } from "@/lib/types";
 import { makeRaster, drawCircle, drawRect, getPixel, compositeOverWhite, maxChannelDiff, alphaCount } from "../helpers/raster";
+import { inkMass, layerMass } from "@/lib/layers/progress";
 
 function tonalImage(): Raster {
   const r = makeRaster(300, 300);
@@ -36,7 +37,7 @@ describe("extractLayers", () => {
     const r = tonalImage();
     const shapes = (await extractLayers(r, "tonal")).find((l) => l.id === "shapes")!;
     expect(shapes).toBeDefined();
-    expect(getPixel(shapes.pixels, 100, 110)[3]).toBe(255);
+    expect(getPixel(shapes.pixels, 100, 110)[3]).toBeGreaterThan(0);
     expect(getPixel(shapes.pixels, 5, 5)[3]).toBe(0);
   });
 
@@ -111,5 +112,16 @@ describe("extractLayers", () => {
       r.data.set([v, v, v, 255], i * 4);
     }
     await expect(extractLayers(r, "tonal")).rejects.toMatchObject({ code: "blank-image" });
+  });
+
+  it("keeps the faint block-in layer to a small share of the final ink, even for a big dark painting", async () => {
+    const r = makeRaster(300, 300);
+    drawRect(r, 10, 10, 280, 280, [40, 40, 40, 255]);
+    drawCircle(r, 150, 150, 70, [200, 60, 60, 255]);
+    drawRect(r, 60, 60, 40, 3, [255, 255, 255, 255]);
+    const layers = await extractLayers(r, "colour");
+    const shapes = layers.find((l) => l.id === "shapes")!;
+    expect(shapes).toBeDefined();
+    expect(layerMass(shapes) / inkMass(r)).toBeLessThanOrEqual(0.25);
   });
 });

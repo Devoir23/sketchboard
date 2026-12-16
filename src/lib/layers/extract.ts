@@ -1,18 +1,33 @@
 import { BoardError, type Layer, type Mode, type Raster } from "@/lib/types";
 import { getCv, type CV } from "./cv";
+import { inkMass, layerMass } from "./progress";
 
-// Tunable thresholds (see plan Task 3 step 5).
-const WHITE_TOLERANCE = 8;
-const SHAPES_BLUR_DIVISOR = 20;
-const OUTLINE_SIGMA = 2;
-const OUTLINE_CANNY: [number, number] = [100, 200];
-const OUTLINE_MIN_LENGTH = 0.03;
-const DETAIL_SIGMA = 1;
-const DETAIL_CANNY: [number, number] = [30, 90];
-const DETAIL_MIN_AREA = 4;
-const TONE_BANDS: [number, number][] = [[85, 170], [0, 85], [170, 256]];
-const MIN_LAYER_SHARE = 0.005;
-const COLOUR_K = 6;
+/**
+ * Tunable thresholds. Values were chosen by measuring generated pencil sketches and paintings
+ * (see tests/layers/samples.test.ts and scripts/generate-samples.mjs).
+ */
+export const TUNING = {
+  /** Pixels within this many levels of white count as paper; also the tolerance for "last stage == final". */
+  whiteTolerance: 4,
+  shapesBlurDivisor: 20,
+  /** Highest opacity (0..255) of the blurred block-in layer. */
+  shapesAlpha: 255,
+  /** The block-in layer is faded so it carries at most this share of the final drawing's ink. */
+  shapesMaxShare: 0.2,
+  outlineSigma: 2,
+  /** If > 0, outline Canny high threshold = this percentile of edge strength; otherwise the fixed pair below. */
+  outlinePercentile: 0.7,
+  outlineCanny: [100, 200] as [number, number],
+  outlineMinLength: 0.03,
+  detailSigma: 1,
+  detailCanny: [30, 90] as [number, number],
+  detailMinArea: 4,
+  /** Tone bands split free ink pixels at these quantiles of grey (light to dark). */
+  toneQuantiles: [0.33, 0.66] as [number, number],
+  minLayerShare: 0.005,
+  colourK: 6,
+};
+
 const KMEANS_SAMPLES = 20000;
 
 type Mask = Uint8Array;
@@ -28,10 +43,37 @@ function toMat(cv: CV, r: Raster) {
   return m;
 }
 
-function cannyMask(cv: CV, gray: CV, sigma: number, [lo, hi]: [number, number], keep: (w: number, h: number, area: number) => boolean): Mask {
+/** Edge strength (|dx|+|dy|, the metric Canny uses) percentile among pixels with any real edge. */
+function edgePercentile(cv: CV, blurred: CV, percentile: number): number {
+  const dx = new cv.Mat(), dy = new cv.Mat();
+  try {
+    cv.Sobel(blurred, dx, cv.CV_32F, 1, 0);
+    cv.Sobel(blurred, dy, cv.CV_32F, 0, 1);
+    const a = dx.data32F as Float32Array, b = dy.data32F as Float32Array;
+    const vals: number[] = [];
+    for (let i = 0; i < a.length; i++) {
+      const m = Math.abs(a[i]) + Math.abs(b[i]);
+      if (m > 10) vals.push(m);
+    }
+    if (vals.length === 0) return 255;
+    vals.sort((x, y) => x - y);
+    return vals[Math.min(vals.length - 1, Math.floor(percentile * vals.length))];
+  } finally {
+    dx.delete();
+    dy.delete();
+  }
+}
+
+function cannyMask(cv: CV, gray: CV, sigma: number, thresholds: [number, number] | { percentile: number }, keep: (w: number, h: number, area: number) => boolean): Mask {
   const blur = new cv.Mat(), edges = new cv.Mat(), labels = new cv.Mat(), stats = new cv.Mat(), cent = new cv.Mat();
   try {
     cv.GaussianBlur(gray, blur, new cv.Size(odd(sigma * 6 + 1), odd(sigma * 6 + 1)), sigma);
+    let lo: number, hi: number;
+    if (Array.isArray(thresholds)) [lo, hi] = thresholds;
+    else {
+      hi = Math.max(30, edgePercentile(cv, blur, thresholds.percentile));
+      lo = hi * 0.4;
+    }
     cv.Canny(blur, edges, lo, hi);
     const n = cv.connectedComponentsWithStats(edges, labels, stats, cent, 8, cv.CV_32S);
     const keepLabel = new Uint8Array(n);
@@ -62,18 +104,18 @@ function inkMask(r: Raster): Mask {
   const out = new Uint8Array(r.width * r.height);
   for (let i = 0; i < out.length; i++) {
     const d = 255 - Math.min(r.data[i * 4], r.data[i * 4 + 1], r.data[i * 4 + 2]);
-    out[i] = d > WHITE_TOLERANCE ? 1 : 0;
+    out[i] = d > TUNING.whiteTolerance ? 1 : 0;
   }
   return out;
 }
 
-function copyLayer(id: string, kind: Layer["kind"], mask: Mask, src: Raster, minPixels: number): Layer | null {
+function copyLayer(id: string, kind: Layer["kind"], mask: Mask, src: Raster, minPixels: number, alpha = 255): Layer | null {
   const pixels = new Uint8ClampedArray(src.data.length);
   let n = 0;
   for (let i = 0; i < mask.length; i++) {
     if (!mask[i]) continue;
     pixels.set(src.data.subarray(i * 4, i * 4 + 3), i * 4);
-    pixels[i * 4 + 3] = 255;
+    pixels[i * 4 + 3] = alpha;
     n++;
   }
   return n >= Math.max(1, minPixels) ? { id, kind, pixels: { width: src.width, height: src.height, data: pixels } } : null;
@@ -100,7 +142,7 @@ function markDrawn(drawn: Mask, layer: Layer | null): void {
 
 function shapesLayer(cv: CV, src: CV, gray: CV, r: Raster, ink: Mask): Layer | null {
   const long = Math.max(r.width, r.height);
-  const k = odd(long / SHAPES_BLUR_DIVISOR);
+  const k = odd(long / TUNING.shapesBlurDivisor);
   const blurGray = new cv.Mat(), blurRgba = new cv.Mat(), dark = new cv.Mat();
   try {
     cv.GaussianBlur(gray, blurGray, new cv.Size(k, k), 0);
@@ -109,24 +151,35 @@ function shapesLayer(cv: CV, src: CV, gray: CV, r: Raster, ink: Mask): Layer | n
     const mask = new Uint8Array(ink.length);
     for (let i = 0; i < mask.length; i++) mask[i] = dark.data[i] && ink[i] ? 1 : 0;
     const blurred: Raster = { width: r.width, height: r.height, data: new Uint8ClampedArray(blurRgba.data) };
-    return copyLayer("shapes", "shapes", mask, blurred, Math.round(mask.length * MIN_LAYER_SHARE));
+    const minPixels = Math.round(mask.length * TUNING.minLayerShare);
+    const full = copyLayer("shapes", "shapes", mask, blurred, minPixels, 255);
+    if (!full) return null;
+    // Fade the guide so it never carries more than shapesMaxShare of the final ink (big dark masses would otherwise dominate step 1).
+    const share = layerMass(full) / (inkMass(r) || 1);
+    const alpha = Math.max(20, Math.min(TUNING.shapesAlpha, Math.round((255 * TUNING.shapesMaxShare) / (share || 1))));
+    return copyLayer("shapes", "shapes", mask, blurred, minPixels, alpha);
   } finally {
     [blurGray, blurRgba, dark].forEach((m) => m.delete());
   }
 }
 
+/** Light to dark: three bands split at quantiles of the remaining ink's grey values. */
 function toneLayers(gray: CV, r: Raster, free: Mask): Layer[] {
+  const greys: number[] = [];
+  for (let i = 0; i < free.length; i++) if (free[i]) greys.push(gray.data[i]);
+  if (greys.length === 0) return [];
+  greys.sort((a, b) => a - b);
+  const q = (p: number) => greys[Math.min(greys.length - 1, Math.floor(p * greys.length))];
+  const [qa, qb] = TUNING.toneQuantiles;
+  const bands: [number, number][] = [[q(qb), 256], [q(qa), q(qb)], [0, q(qa)]];
   const layers: Layer[] = [];
-  const min = Math.round(free.length * MIN_LAYER_SHARE);
-  TONE_BANDS.forEach(([lo, hi]) => {
+  const min = Math.round(free.length * TUNING.minLayerShare);
+  for (const [lo, hi] of bands) {
     const mask = new Uint8Array(free.length);
     for (let i = 0; i < mask.length; i++) mask[i] = free[i] && gray.data[i] >= lo && gray.data[i] < hi ? 1 : 0;
     const l = copyLayer(`tone-${layers.length + 1}`, "tone", mask, r, min);
-    if (l) {
-      layers.push(l);
-      for (let i = 0; i < free.length; i++) if (mask[i]) free[i] = 0;
-    }
-  });
+    if (l) layers.push(l);
+  }
   return layers;
 }
 
@@ -141,34 +194,37 @@ function colourLayers(cv: CV, src: CV, r: Raster, free: Mask): Layer[] {
     const L = lab.data as Uint8Array;
     const step = Math.max(1, Math.floor(idx.length / KMEANS_SAMPLES));
     const sampleIdx = idx.filter((_, j) => j % step === 0);
-    const k = Math.min(COLOUR_K, sampleIdx.length);
+    const k = Math.min(TUNING.colourK, sampleIdx.length);
     const arr = new Float32Array(sampleIdx.length * 3);
     sampleIdx.forEach((p, j) => { arr[j * 3] = L[p * 3]; arr[j * 3 + 1] = L[p * 3 + 1]; arr[j * 3 + 2] = L[p * 3 + 2]; });
     const samples = cv.matFromArray(sampleIdx.length, 3, cv.CV_32F, arr);
     const labels = new cv.Mat(), centers = new cv.Mat();
-    const crit = new cv.TermCriteria(cv.TermCriteria_EPS + cv.TermCriteria_MAX_ITER, 20, 1);
-    cv.kmeans(samples, k, labels, crit, 3, cv.KMEANS_PP_CENTERS, centers);
-    const c = centers.data32F as Float32Array;
-    const masks = Array.from({ length: k }, () => new Uint8Array(free.length));
-    const areas = new Array<number>(k).fill(0);
-    for (const p of idx) {
-      let best = 0, bd = Infinity;
-      for (let q = 0; q < k; q++) {
-        const d = (L[p * 3] - c[q * 3]) ** 2 + (L[p * 3 + 1] - c[q * 3 + 1]) ** 2 + (L[p * 3 + 2] - c[q * 3 + 2]) ** 2;
-        if (d < bd) { bd = d; best = q; }
+    try {
+      const crit = new cv.TermCriteria(cv.TermCriteria_EPS + cv.TermCriteria_MAX_ITER, 20, 1);
+      cv.kmeans(samples, k, labels, crit, 3, cv.KMEANS_PP_CENTERS, centers);
+      const c = centers.data32F as Float32Array;
+      const masks = Array.from({ length: k }, () => new Uint8Array(free.length));
+      const areas = new Array<number>(k).fill(0);
+      for (const p of idx) {
+        let best = 0, bd = Infinity;
+        for (let q = 0; q < k; q++) {
+          const d = (L[p * 3] - c[q * 3]) ** 2 + (L[p * 3 + 1] - c[q * 3 + 1]) ** 2 + (L[p * 3 + 2] - c[q * 3 + 2]) ** 2;
+          if (d < bd) { bd = d; best = q; }
+        }
+        masks[best][p] = 1;
+        areas[best]++;
       }
-      masks[best][p] = 1;
-      areas[best]++;
+      const min = Math.round(free.length * TUNING.minLayerShare);
+      const order = areas.map((a, q) => [a, q]).sort((x, y) => y[0] - x[0]).map(([, q]) => q);
+      const out: Layer[] = [];
+      for (const q of order) {
+        const l = copyLayer(`colour-${out.length + 1}`, "colour", masks[q], r, min);
+        if (l) out.push(l);
+      }
+      return out;
+    } finally {
+      [samples, labels, centers].forEach((m) => m.delete());
     }
-    [samples, labels, centers].forEach((m) => m.delete());
-    const min = Math.round(free.length * MIN_LAYER_SHARE);
-    const order = areas.map((a, q) => [a, q]).sort((x, y) => y[0] - x[0]).map(([, q]) => q);
-    const out: Layer[] = [];
-    for (const q of order) {
-      const l = copyLayer(`colour-${out.length + 1}`, "colour", masks[q], r, min);
-      if (l) out.push(l);
-    }
-    return out;
   } finally {
     [rgb, lab].forEach((m) => m.delete());
   }
@@ -178,12 +234,16 @@ function remainderLayer(layers: Layer[], r: Raster): Layer | null {
   const n = r.width * r.height;
   const comp = new Uint8ClampedArray(r.data.length).fill(255);
   for (const l of layers)
-    for (let i = 0; i < n; i++)
-      if (l.pixels.data[i * 4 + 3] > 0) comp.set(l.pixels.data.subarray(i * 4, i * 4 + 4), i * 4);
+    for (let i = 0; i < n; i++) {
+      const a = l.pixels.data[i * 4 + 3];
+      if (a === 0) continue;
+      const f = a / 255;
+      for (let c = 0; c < 3; c++) comp[i * 4 + c] = Math.round(l.pixels.data[i * 4 + c] * f + comp[i * 4 + c] * (1 - f));
+    }
   const mask = new Uint8Array(n);
   for (let i = 0; i < n; i++)
     for (let c = 0; c < 3; c++)
-      if (Math.abs(comp[i * 4 + c] - r.data[i * 4 + c]) > WHITE_TOLERANCE) mask[i] = 1;
+      if (Math.abs(comp[i * 4 + c] - r.data[i * 4 + c]) > TUNING.whiteTolerance) mask[i] = 1;
   return copyLayer("remainder", "remainder", mask, r, 1);
 }
 
@@ -199,11 +259,12 @@ export async function extractLayers(r: Raster, mode: Mode): Promise<Layer[]> {
     const shapes = shapesLayer(cv, src, gray, r, ink);
 
     const drawn = new Uint8Array(ink.length);
-    const outlineEdges = cannyMask(cv, gray, OUTLINE_SIGMA, OUTLINE_CANNY, (w, h) => Math.max(w, h) >= long * OUTLINE_MIN_LENGTH);
+    const outlineThresholds = TUNING.outlinePercentile > 0 ? { percentile: TUNING.outlinePercentile } : TUNING.outlineCanny;
+    const outlineEdges = cannyMask(cv, gray, TUNING.outlineSigma, outlineThresholds, (w, h) => Math.max(w, h) >= long * TUNING.outlineMinLength);
     const outlines = copyLayer("outlines", "outlines", andNot(dilate(cv, outlineEdges, r.width, r.height), invert(ink)), r, 1);
     markDrawn(drawn, outlines);
 
-    const detailEdges = cannyMask(cv, gray, DETAIL_SIGMA, DETAIL_CANNY, (_w, _h, area) => area >= DETAIL_MIN_AREA);
+    const detailEdges = cannyMask(cv, gray, TUNING.detailSigma, TUNING.detailCanny, (_w, _h, area) => area >= TUNING.detailMinArea);
     const detail = copyLayer("detail", "detail", andNot(dilate(cv, detailEdges, r.width, r.height), drawn, invert(ink)), r, 1);
     markDrawn(drawn, detail);
 
