@@ -1,3 +1,4 @@
+import { createRateLimiter, resetAllLimiters } from "@/lib/rate-limit";
 import { stubSketch } from "./stub";
 
 export interface ImageProvider {
@@ -18,19 +19,18 @@ export function getProvider(name: string = process.env.IMAGE_PROVIDER ?? "stub")
   throw new Error(`Unknown IMAGE_PROVIDER "${name}"`);
 }
 
-const LIMIT = 10;
-const WINDOW_MS = 60 * 60 * 1000;
-const hits = new Map<string, number[]>();
+const generateLimiter = createRateLimiter(10);
 
-/** In-memory limit of 10 generations per hour per client. Returns false when the client is over it. */
-export function checkRateLimit(ip: string, now: number = Date.now()): boolean {
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (recent.length >= LIMIT) { hits.set(ip, recent); return false; }
-  recent.push(now);
-  hits.set(ip, recent);
-  return true;
+/** 10 generations per hour per client. Returns false when the client is over it. */
+export function checkRateLimit(ip: string, now?: number): boolean {
+  return generateLimiter.check(ip, now);
 }
 
+export function rateLimitSize(): number {
+  return generateLimiter.size();
+}
+
+/** Resets every limiter (generate and plan). For tests. */
 export function resetRateLimit(): void {
-  hits.clear();
+  resetAllLimiters();
 }

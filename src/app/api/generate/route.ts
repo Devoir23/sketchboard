@@ -1,4 +1,6 @@
 import { checkRateLimit, getProvider, rewritePrompt } from "@/lib/generate/provider";
+import { safeErrorInfo } from "@/lib/log";
+import { clientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request): Promise<Response> {
   let prompt = "";
@@ -15,13 +17,13 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "prompt is required" }, { status: 400 });
   }
 
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  if (!checkRateLimit(ip)) return Response.json({ error: "rate limited" }, { status: 429 });
+  if (!checkRateLimit(clientIp(request))) return Response.json({ error: "rate limited" }, { status: 429 });
 
   try {
     const png = await getProvider().generate(rewritten);
     return Response.json({ image: `data:image/png;base64,${Buffer.from(png).toString("base64")}` });
-  } catch {
+  } catch (e) {
+    console.error("[api/generate] provider failed", safeErrorInfo(e));
     return Response.json({ error: "generation failed" }, { status: 502 });
   }
 }

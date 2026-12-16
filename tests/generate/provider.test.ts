@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect } from "vitest";
-import { checkRateLimit, getProvider, resetRateLimit, rewritePrompt } from "@/lib/generate/provider";
+import { checkRateLimit, getProvider, rateLimitSize, resetRateLimit, rewritePrompt } from "@/lib/generate/provider";
 
 describe("rewritePrompt", () => {
   it("wraps the prompt as a clean sketch on white", () => {
@@ -33,6 +33,17 @@ describe("checkRateLimit", () => {
     for (let i = 0; i < 10; i++) checkRateLimit("1.1.1.1", 0);
     expect(checkRateLimit("1.1.1.1", 0)).toBe(false);
     expect(checkRateLimit("1.1.1.1", 60 * 60 * 1000 + 1)).toBe(true);
+  });
+});
+
+describe("rate limit memory", () => {
+  beforeEach(resetRateLimit);
+
+  it("drops stale clients so spoofed keys cannot grow memory without bound", () => {
+    for (let i = 0; i < 1500; i++) checkRateLimit(`client-${i}`, 0);
+    expect(rateLimitSize()).toBe(1500);
+    checkRateLimit("fresh", 60 * 60 * 1000 + 1);
+    expect(rateLimitSize()).toBeLessThan(10);
   });
 });
 

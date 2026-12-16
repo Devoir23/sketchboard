@@ -41,4 +41,19 @@ describe("POST /api/generate", () => {
     generate.mockRejectedValueOnce(new Error("refused"));
     expect((await POST(req({ prompt: "a cat" }))).status).toBe(502);
   });
+
+  it("keys the limit on the last forwarded hop, so a spoofed first entry does not get a fresh bucket", async () => {
+    generate.mockResolvedValue(new Uint8Array([1]));
+    for (let i = 0; i < 10; i++) expect((await POST(req({ prompt: "x" }, `spoof-${i}, 7.7.7.7`))).status).toBe(200);
+    expect((await POST(req({ prompt: "x" }, "spoof-new, 7.7.7.7"))).status).toBe(429);
+  });
+
+  it("logs a sanitised error when the provider throws", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    generate.mockRejectedValueOnce(Object.assign(new Error("key sk-secret-456 rejected"), { status: 403 }));
+    await POST(req({ prompt: "a cat" }));
+    const logged = JSON.stringify(spy.mock.calls);
+    expect(logged).toContain("403");
+    expect(logged).not.toContain("sk-secret-456");
+  });
 });

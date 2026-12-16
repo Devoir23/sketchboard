@@ -64,6 +64,12 @@ describe("validatePlan", () => {
     expect(validatePlan(plan, three).ok).toBe(true);
   });
 
+  it("rejects an empty stages array without throwing, even with a remainder layer", () => {
+    const layers = ids("outlines", "remainder");
+    expect(() => validatePlan({ stages: [] }, layers)).not.toThrow();
+    expect(validatePlan({ stages: [] }, layers).ok).toBe(false);
+  });
+
   it("rejects non-object input with reasons", () => {
     const r = validatePlan("not a plan", tonal);
     expect(r.ok).toBe(false);

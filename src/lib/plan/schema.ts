@@ -16,7 +16,7 @@ const StageSchema = z.object({
   shapes: z.array(ShapeSchema).max(8).optional(),
 });
 
-export const PlanSchema = z.object({ stages: z.array(StageSchema) });
+export const PlanSchema = z.object({ stages: z.array(StageSchema).min(1) });
 
 export type Shape = z.infer<typeof ShapeSchema>;
 export type Stage = z.infer<typeof StageSchema>;
@@ -48,7 +48,7 @@ export function validatePlan(input: unknown, layers: Layer[]): ValidationResult 
     last = Math.max(last, pos);
   }
   for (const l of layers) if (!seen.has(l.id)) reasons.push(`layer "${l.id}" is not used`);
-  if (layers.some((l) => l.kind === "remainder") && !plan.stages[plan.stages.length - 1].layerIds.includes("remainder"))
+  if (layers.some((l) => l.kind === "remainder") && !plan.stages.at(-1)?.layerIds.includes("remainder"))
     reasons.push("remainder layer must be in the last stage");
   return reasons.length ? { ok: false, reasons } : { ok: true, plan };
 }

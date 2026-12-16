@@ -207,7 +207,8 @@ export async function extractLayers(r: Raster, mode: Mode): Promise<Layer[]> {
     const detail = copyLayer("detail", "detail", andNot(dilate(cv, detailEdges, r.width, r.height), drawn, invert(ink)), r, 1);
     markDrawn(drawn, detail);
 
-    if (!shapes && !outlines && !detail) throw new BoardError("blank-image");
+    // Without any edge layer the image has no structure to teach (flat, solid or near-uniform).
+    if (!outlines && !detail) throw new BoardError("blank-image");
 
     const layers = [shapes, outlines, detail].filter((l): l is Layer => l !== null);
     const free = andNot(ink, drawn);

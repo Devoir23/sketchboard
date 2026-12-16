@@ -5,18 +5,18 @@ import { PlanSchema } from "./schema";
 export const PLAN_MODEL = "claude-sonnet-5-5";
 
 export const PlanRequestSchema = z.object({
-  image: z.string().startsWith("data:image/"),
+  image: z.string().startsWith("data:image/").max(500_000),
   layers: z
     .array(
       z.object({
-        id: z.string().min(1),
+        id: z.string().min(1).max(40),
         kind: z.enum(["shapes", "outlines", "detail", "tone", "colour", "remainder"]),
         coverage: z.number().min(0).max(1),
-        preview: z.string().startsWith("data:image/"),
+        preview: z.string().startsWith("data:image/").max(250_000),
       }),
     )
     .min(1)
-    .max(30),
+    .max(12),
 });
 export type PlanRequestBody = z.infer<typeof PlanRequestSchema>;
 

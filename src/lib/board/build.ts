@@ -26,8 +26,13 @@ export async function buildBoard(input: Raster, source: Board["source"], planFn:
   } catch {
     candidate = null;
   }
-  const checked = validatePlan(candidate, layers);
-  const plan = checked.ok ? checked.plan : defaultPlan(layers);
+  let plan = defaultPlan(layers);
+  try {
+    const checked = validatePlan(candidate, layers);
+    if (checked.ok) plan = checked.plan;
+  } catch {
+    /* any validation failure means the default plan */
+  }
 
   const images = composeStages(layers, plan.stages);
   return {

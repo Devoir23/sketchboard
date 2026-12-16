@@ -97,4 +97,19 @@ describe("extractLayers", () => {
   it("one flat colour throws BoardError blank-image", async () => {
     await expect(extractLayers(makeRaster(200, 200, [90, 120, 200, 255]), "colour")).rejects.toMatchObject({ code: "blank-image" });
   });
+
+  it("an all-black image throws BoardError blank-image", async () => {
+    await expect(extractLayers(makeRaster(200, 200, [0, 0, 0, 255]), "tonal")).rejects.toMatchObject({ code: "blank-image" });
+  });
+
+  it("a near-uniform noisy image (blank paper) throws BoardError blank-image", async () => {
+    const r = makeRaster(200, 200, [200, 200, 200, 255]);
+    let seed = 7;
+    for (let i = 0; i < 200 * 200; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const v = 196 + (seed % 9);
+      r.data.set([v, v, v, 255], i * 4);
+    }
+    await expect(extractLayers(r, "tonal")).rejects.toMatchObject({ code: "blank-image" });
+  });
 });

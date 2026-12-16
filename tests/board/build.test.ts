@@ -31,6 +31,11 @@ describe("buildBoard", () => {
     expect(board.stages[0].title).toBe(GENERIC_FIRST_TITLE);
   });
 
+  it("falls back when planFn returns an empty stages array", async () => {
+    const board = await buildBoard(image(), "upload", async () => ({ stages: [] }));
+    expect(board.stages[0].title).toBe(GENERIC_FIRST_TITLE);
+  });
+
   it("last stage image equals the final image", async () => {
     const board = await buildBoard(image(), "prompt", async () => null, "a circle");
     const last = board.stages[board.stages.length - 1].image;
