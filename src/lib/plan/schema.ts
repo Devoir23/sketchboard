@@ -145,3 +145,26 @@ export function defaultPlan(layers: Layer[]): Plan {
 function heaviest(group: Layer[], mass: Map<string, number>): Layer {
   return group.reduce((a, b) => ((mass.get(b.id) ?? 0) > (mass.get(a.id) ?? 0) ? b : a));
 }
+
+const NoteSchema = z.object({ id: z.string(), title: z.string(), guidance: z.string() });
+
+/**
+ * Default pacing (which layers go in which stage) with the text written by a model per layer.
+ * A stage takes its text from its heaviest layer's note; layers without a note keep the generic text.
+ */
+export function applyNotes(layers: Layer[], input: unknown): Plan {
+  const base = defaultPlan(layers);
+  const parsed = z.object({ notes: z.array(NoteSchema) }).safeParse(input);
+  if (!parsed.success) return base;
+  const notes = new Map(parsed.data.notes.map((n) => [n.id, n]));
+  const mass = new Map(layers.map((l) => [l.id, layerMass(l)]));
+  return {
+    stages: base.stages.map((st) => {
+      const lead = st.layerIds.reduce((a, b) => ((mass.get(b) ?? 0) > (mass.get(a) ?? 0) ? b : a));
+      const n = notes.get(lead);
+      const title = n?.title.trim().slice(0, 60);
+      const guidance = n?.guidance.trim().slice(0, 400);
+      return title && guidance ? { ...st, title, guidance } : st;
+    }),
+  };
+}

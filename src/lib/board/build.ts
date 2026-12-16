@@ -1,6 +1,6 @@
 import { extractLayers } from "@/lib/layers/extract";
 import { normalize } from "@/lib/image/normalize";
-import { defaultPlan, validatePlan, type Stage } from "@/lib/plan/schema";
+import { defaultPlan, applyNotes, validatePlan, type Stage } from "@/lib/plan/schema";
 import { composeStages } from "@/lib/stages/compose";
 import type { Layer, Raster } from "@/lib/types";
 
@@ -30,6 +30,7 @@ export async function buildBoard(input: Raster, source: Board["source"], planFn:
   try {
     const checked = validatePlan(candidate, layers);
     if (checked.ok) plan = checked.plan;
+    else if (candidate && typeof candidate === "object" && "notes" in candidate) plan = applyNotes(layers, candidate);
   } catch {
     /* any validation failure means the default plan */
   }

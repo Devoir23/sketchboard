@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validatePlan, defaultPlan, type Plan } from "@/lib/plan/schema";
+import { validatePlan, defaultPlan, applyNotes, type Plan } from "@/lib/plan/schema";
 import type { Layer, LayerKind } from "@/lib/types";
 
 function layer(id: string): Layer {
@@ -74,6 +74,38 @@ describe("validatePlan", () => {
     const r = validatePlan("not a plan", tonal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reasons.length).toBeGreaterThan(0);
+  });
+});
+
+describe("applyNotes", () => {
+  const layers = ids("shapes", "outlines", "detail", "remainder");
+  const note = (id: string) => ({ id, title: `T ${id}`, guidance: `G ${id}` });
+
+  it("keeps the default pacing and takes each stage's text from its notes", () => {
+    const plan = applyNotes(layers, { notes: layers.map((l) => note(l.id)) });
+    const base = defaultPlan(layers);
+    expect(plan.stages.map((s) => s.layerIds)).toEqual(base.stages.map((s) => s.layerIds));
+    expect(plan.stages[0].title).toBe("T shapes");
+    expect(plan.stages[0].guidance).toBe("G shapes");
+    expect(validatePlan(plan, layers).ok).toBe(true);
+  });
+
+  it("falls back to the generic text for a layer with no note and ignores unknown ids", () => {
+    const plan = applyNotes(layers, { notes: [note("shapes"), note("ghost")] });
+    expect(plan.stages[0].title).toBe("T shapes");
+    expect(plan.stages[1].title).toBe(defaultPlan(layers).stages[1].title);
+  });
+
+  it("trims over-long text to the schema limits", () => {
+    const plan = applyNotes(layers, { notes: [{ id: "shapes", title: "x".repeat(200), guidance: "y".repeat(900) }] });
+    expect(plan.stages[0].title.length).toBeLessThanOrEqual(60);
+    expect(plan.stages[0].guidance.length).toBeLessThanOrEqual(400);
+    expect(validatePlan(plan, layers).ok).toBe(true);
+  });
+
+  it("returns the default plan for garbage", () => {
+    expect(applyNotes(layers, "nope")).toEqual(defaultPlan(layers));
+    expect(applyNotes(layers, { notes: "nope" })).toEqual(defaultPlan(layers));
   });
 });
 

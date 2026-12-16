@@ -21,6 +21,13 @@ describe("buildBoard", () => {
     expect(board.source).toBe("upload");
   });
 
+  it("applies per-layer notes on top of the default pacing", async () => {
+    const planFn: PlanFn = async (_f, layers) => ({ notes: layers.map((l) => ({ id: l.id, title: `Note ${l.id}`, guidance: "Do it." })) });
+    const board = await buildBoard(image(), "upload", planFn);
+    expect(board.stages[0].title).toMatch(/^Note /);
+    expect(board.stages.length).toBeGreaterThanOrEqual(1);
+  });
+
   it("falls back when planFn throws", async () => {
     const board = await buildBoard(image(), "upload", async () => { throw new Error("boom"); });
     expect(board.stages[0].title).toBe(GENERIC_FIRST_TITLE);

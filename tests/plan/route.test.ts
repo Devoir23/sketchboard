@@ -79,3 +79,20 @@ describe("POST /api/plan", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/plan with Cloudflare", () => {
+  it("uses the Cloudflare planner when only Cloudflare is configured", async () => {
+    vi.resetModules();
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "a");
+    vi.stubEnv("CLOUDFLARE_API_TOKEN", "t");
+    const cfPlan = vi.fn().mockResolvedValue({ stages: [{ title: "t", guidance: "g", layerIds: ["shapes"] }] });
+    vi.doMock("@/lib/plan/cloudflare", async (orig) => ({ ...(await orig<typeof import("@/lib/plan/cloudflare")>()), cloudflareNotes: cfPlan }));
+    const { POST: post } = await import("@/app/api/plan/route");
+    const res = await post(req(goodBody));
+    expect(res.status).toBe(200);
+    expect(cfPlan).toHaveBeenCalledOnce();
+    vi.doUnmock("@/lib/plan/cloudflare");
+    vi.unstubAllEnvs();
+  });
+});
